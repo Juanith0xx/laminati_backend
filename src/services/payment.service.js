@@ -10,15 +10,10 @@ import {
 
 import {
 
-  prepareTaxDocument,
+  enqueueTaxDocumentEmissionJob,
+  processTaxDocumentEmissionJobByOrderId,
 
-} from "./taxDocument.service.js";
-
-import {
-
-  emitRelbaseDte,
-
-} from "./relbaseDteEmission.service.js";
+} from "./taxDocumentEmissionQueue.service.js";
 
 /* =========================================
 
@@ -3174,14 +3169,11 @@ export const approveBankTransferProof =
 
       /*
        * El pago y la orden ya quedaron confirmados.
-       * Desde aquí el DTE se procesa FUERA de la
-       * transacción de pago para no revertir un pago
-       * válido por una falla temporal de Relbase.
+       * La emisión tributaria se deriva a la cola oficial
+       * DESPUÉS del COMMIT para no revertir un pago válido
+       * si Relbase presenta una falla temporal.
        */
-      let dtePreparation =
-        null;
-
-      let dteEmission =
+      let dteQueue =
         null;
 
       let dteError =
@@ -3189,34 +3181,50 @@ export const approveBankTransferProof =
 
       try {
 
-        dtePreparation =
-          await prepareTaxDocument(
-            current.order_id
-          );
-
-        const taxDocumentId =
-          dtePreparation
-            ?.tax_document
-            ?.id ||
-          null;
-
-        if (!taxDocumentId) {
-
-          throw createServiceError(
-            "El pago fue aprobado, pero no fue posible obtener el documento tributario preparado",
-            500,
-            "TAX_DOCUMENT_PREPARE_RESULT_INVALID"
-          );
-
-        }
-
-        dteEmission =
-          await emitRelbaseDte({
-            taxDocumentId,
-            issuedBy:
+        dteQueue =
+          await enqueueTaxDocumentEmissionJob({
+            orderId:
+              current.order_id,
+            requestedBy:
               reviewedBy ||
               null,
           });
+
+        if (
+          dteQueue
+            ?.job
+            ?.status ===
+          "QUEUED"
+        ) {
+
+          setImmediate(
+            () => {
+              void processTaxDocumentEmissionJobByOrderId({
+                orderId:
+                  current.order_id,
+              }).catch(
+                (error) => {
+                  console.error(
+                    "No fue posible iniciar la emisión DTE en segundo plano después de aprobar el pago:",
+                    {
+                      order_id:
+                        current.order_id,
+                      proof_id:
+                        proofId,
+                      message:
+                        error?.message ||
+                        null,
+                      code:
+                        error?.code ||
+                        null,
+                    }
+                  );
+                }
+              );
+            }
+          );
+
+        }
 
       } catch (error) {
 
@@ -3224,7 +3232,7 @@ export const approveBankTransferProof =
 
           code:
             error?.code ||
-            "DTE_AUTO_EMISSION_FAILED",
+            "DTE_QUEUE_AFTER_PAYMENT_FAILED",
 
           status:
             error?.status ||
@@ -3232,12 +3240,12 @@ export const approveBankTransferProof =
 
           message:
             error?.message ||
-            "El pago fue aprobado, pero no fue posible preparar o emitir automáticamente el DTE",
+            "El pago fue aprobado, pero no fue posible encolar automáticamente el DTE",
 
         };
 
         console.error(
-          "Pago aprobado, pero falló la preparación/emisión automática del DTE:",
+          "Pago aprobado, pero falló el encolado automático del DTE:",
           {
             order_id:
               current.order_id,
@@ -3249,53 +3257,36 @@ export const approveBankTransferProof =
 
       }
 
-      const emittedTaxDocument =
-        dteEmission
-          ?.result
-          ?.tax_document ||
-        dteEmission
-          ?.result ||
-        dtePreparation
-          ?.tax_document ||
-        null;
-
-      const dteStatus =
-        String(
-          emittedTaxDocument
-            ?.status ||
-          ""
-        )
-          .trim()
-          .toUpperCase();
-
       return {
 
         approved: true,
 
         dte_emission_executed:
-          dteEmission
-            ?.emission_executed ===
-          true,
+          false,
 
         dte: {
 
-          prepared:
+          queued:
             Boolean(
-              dtePreparation
-                ?.tax_document
+              dteQueue
+                ?.job
                 ?.id
             ),
 
-          already_prepared:
-            dtePreparation
-              ?.already_prepared ===
+          created:
+            dteQueue
+              ?.created ===
             true,
 
-          tax_document:
-            emittedTaxDocument,
+          requeued:
+            dteQueue
+              ?.requeued ===
+            true,
 
-          emission:
-            dteEmission,
+          job:
+            dteQueue
+              ?.job ||
+            null,
 
           error:
             dteError,
@@ -3325,10 +3316,7 @@ export const approveBankTransferProof =
         next_action:
           dteError
             ? "RETRY_DTE_EMISSION"
-            : dteStatus ===
-                "ACCEPTED"
-              ? "WAIT_FOR_PICKUP_READY"
-              : "WAIT_FOR_DTE_ACCEPTANCE",
+            : "WAIT_FOR_DTE_ACCEPTANCE",
 
       };
 

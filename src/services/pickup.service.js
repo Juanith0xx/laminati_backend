@@ -888,6 +888,58 @@ export const activateStorePickup =
         order
       );
 
+      const taxDocumentResult =
+        await client.query(
+          `
+            SELECT
+              id,
+              document_type,
+              status,
+              folio,
+              relbase_document_id,
+              sii_status,
+              sii_status_name,
+              issued_at
+            FROM tax_documents
+            WHERE order_id = $1
+            ORDER BY
+              created_at DESC,
+              id DESC
+            LIMIT 1
+            FOR UPDATE
+          `,
+          [
+            orderId,
+          ]
+        );
+
+      const taxDocument =
+        taxDocumentResult
+          .rows[0] ||
+        null;
+
+      const taxDocumentStatus =
+        String(
+          taxDocument
+            ?.status ||
+          ""
+        )
+          .trim()
+          .toUpperCase();
+
+      if (
+        taxDocumentStatus !==
+        "ACCEPTED"
+      ) {
+        throw createServiceError(
+          taxDocument
+            ? `El documento tributario todavía no está ACCEPTED (estado actual: ${taxDocumentStatus || "DESCONOCIDO"}). Espera la aceptación antes de habilitar el retiro.`
+            : "El pedido está pagado, pero todavía no posee un documento tributario preparado y aceptado.",
+          409,
+          "PICKUP_DTE_NOT_ACCEPTED"
+        );
+      }
+
       const shippingMethod =
         await getStorePickupShippingMethod(
           client
@@ -1540,9 +1592,37 @@ export const getStorePickupByOrder =
             o.order_number,
             o.status,
             o.payment_status,
-            o.fulfillment_status
+            o.fulfillment_status,
+
+            td.id AS tax_document_id,
+            td.document_type AS tax_document_type,
+            td.status AS tax_document_status,
+            td.folio AS tax_document_folio,
+            td.relbase_document_id,
+            td.sii_status,
+            td.sii_status_name,
+            td.issued_at AS tax_document_issued_at
 
           FROM orders o
+
+          LEFT JOIN LATERAL (
+            SELECT
+              id,
+              document_type,
+              status,
+              folio,
+              relbase_document_id,
+              sii_status,
+              sii_status_name,
+              issued_at
+            FROM tax_documents
+            WHERE order_id = o.id
+            ORDER BY
+              created_at DESC,
+              id DESC
+            LIMIT 1
+          ) td
+            ON TRUE
 
           WHERE o.id = $1
 
@@ -1613,6 +1693,28 @@ export const getStorePickupByOrder =
         fulfillment_status:
           order.fulfillment_status,
       },
+
+      tax_document:
+        order.tax_document_id
+          ? {
+              id:
+                order.tax_document_id,
+              document_type:
+                order.tax_document_type,
+              status:
+                order.tax_document_status,
+              folio:
+                order.tax_document_folio,
+              relbase_document_id:
+                order.relbase_document_id,
+              sii_status:
+                order.sii_status,
+              sii_status_name:
+                order.sii_status_name,
+              issued_at:
+                order.tax_document_issued_at,
+            }
+          : null,
 
       pickup:
         exposedPickup,

@@ -133,6 +133,17 @@ export const enqueueTaxDocumentEmissionJob =
       throw error;
     }
 
+    const previousJob =
+      await getJobByOrderId(
+        normalizedOrderId
+      );
+
+    const retryableStatuses =
+      new Set([
+        "FAILED",
+        "BLOCKED",
+      ]);
+
     const insert =
       await pool.query(
         `
@@ -149,7 +160,23 @@ export const enqueueTaxDocumentEmissionJob =
             NOW()
           )
           ON CONFLICT (order_id)
-          DO NOTHING
+          DO UPDATE
+          SET
+            requested_by =
+              COALESCE(
+                EXCLUDED.requested_by,
+                tax_document_emission_jobs.requested_by
+              ),
+            status = 'QUEUED',
+            next_attempt_at = NOW(),
+            processing_started_at = NULL,
+            completed_at = NULL,
+            last_error = NULL,
+            last_error_code = NULL,
+            updated_at = NOW()
+          WHERE
+            tax_document_emission_jobs.status
+            IN ('FAILED', 'BLOCKED')
           RETURNING
             id,
             order_id,
@@ -173,26 +200,45 @@ export const enqueueTaxDocumentEmissionJob =
 
     const job =
       insert.rows[0] ||
+      previousJob ||
       await getJobByOrderId(
         normalizedOrderId
+      );
+
+    const created =
+      !previousJob &&
+      insert.rowCount > 0;
+
+    const requeued =
+      Boolean(
+        previousJob &&
+        insert.rowCount > 0 &&
+        retryableStatuses.has(
+          normalizeText(
+            previousJob.status
+          ).toUpperCase()
+        )
       );
 
     emitJobEvent(
       job,
       {
         event_type:
-          insert.rowCount > 0
+          created
             ? "QUEUED"
-            : "ALREADY_QUEUED",
+            : requeued
+              ? "REQUEUED"
+              : "ALREADY_QUEUED",
       }
     );
 
     return {
-      created:
-        insert.rowCount > 0,
+      created,
+      requeued,
       job,
     };
   };
+
 
 const claimJobByOrderId =
   async (orderId) => {
