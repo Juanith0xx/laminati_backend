@@ -8,6 +8,18 @@ import {
 
 } from "./pickup.service.js";
 
+import {
+
+  prepareTaxDocument,
+
+} from "./taxDocument.service.js";
+
+import {
+
+  emitRelbaseDte,
+
+} from "./relbaseDteEmission.service.js";
+
 /* =========================================
 
  * ERROR CONTROLADO
@@ -2424,7 +2436,13 @@ export const listBankTransferProofs =
 
  * que convierte el pago manual en PAID.
 
- * NO emite DTE.
+ * Después del COMMIT del pago intenta preparar
+
+ * y emitir el DTE reutilizando el flujo oficial
+
+ * de taxDocument + Relbase. Si Relbase falla,
+
+ * NO se revierte el pago ya aprobado.
 
  * ========================================= */
 
@@ -3154,11 +3172,135 @@ export const approveBankTransferProof =
 
       await client.query("COMMIT");
 
+      /*
+       * El pago y la orden ya quedaron confirmados.
+       * Desde aquí el DTE se procesa FUERA de la
+       * transacción de pago para no revertir un pago
+       * válido por una falla temporal de Relbase.
+       */
+      let dtePreparation =
+        null;
+
+      let dteEmission =
+        null;
+
+      let dteError =
+        null;
+
+      try {
+
+        dtePreparation =
+          await prepareTaxDocument(
+            current.order_id
+          );
+
+        const taxDocumentId =
+          dtePreparation
+            ?.tax_document
+            ?.id ||
+          null;
+
+        if (!taxDocumentId) {
+
+          throw createServiceError(
+            "El pago fue aprobado, pero no fue posible obtener el documento tributario preparado",
+            500,
+            "TAX_DOCUMENT_PREPARE_RESULT_INVALID"
+          );
+
+        }
+
+        dteEmission =
+          await emitRelbaseDte({
+            taxDocumentId,
+            issuedBy:
+              reviewedBy ||
+              null,
+          });
+
+      } catch (error) {
+
+        dteError = {
+
+          code:
+            error?.code ||
+            "DTE_AUTO_EMISSION_FAILED",
+
+          status:
+            error?.status ||
+            500,
+
+          message:
+            error?.message ||
+            "El pago fue aprobado, pero no fue posible preparar o emitir automáticamente el DTE",
+
+        };
+
+        console.error(
+          "Pago aprobado, pero falló la preparación/emisión automática del DTE:",
+          {
+            order_id:
+              current.order_id,
+            proof_id:
+              proofId,
+            ...dteError,
+          }
+        );
+
+      }
+
+      const emittedTaxDocument =
+        dteEmission
+          ?.result
+          ?.tax_document ||
+        dteEmission
+          ?.result ||
+        dtePreparation
+          ?.tax_document ||
+        null;
+
+      const dteStatus =
+        String(
+          emittedTaxDocument
+            ?.status ||
+          ""
+        )
+          .trim()
+          .toUpperCase();
+
       return {
 
         approved: true,
 
-        dte_emission_executed: false,
+        dte_emission_executed:
+          dteEmission
+            ?.emission_executed ===
+          true,
+
+        dte: {
+
+          prepared:
+            Boolean(
+              dtePreparation
+                ?.tax_document
+                ?.id
+            ),
+
+          already_prepared:
+            dtePreparation
+              ?.already_prepared ===
+            true,
+
+          tax_document:
+            emittedTaxDocument,
+
+          emission:
+            dteEmission,
+
+          error:
+            dteError,
+
+        },
 
         pickup:
 
@@ -3181,8 +3323,12 @@ export const approveBankTransferProof =
           orderUpdate.rows[0],
 
         next_action:
-
-          "PREPARE_TAX_DOCUMENT",
+          dteError
+            ? "RETRY_DTE_EMISSION"
+            : dteStatus ===
+                "ACCEPTED"
+              ? "WAIT_FOR_PICKUP_READY"
+              : "WAIT_FOR_DTE_ACCEPTANCE",
 
       };
 
