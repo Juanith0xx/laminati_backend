@@ -125,6 +125,42 @@ const startServer = async () => {
       );
     }
 
+
+    /* =====================================
+       TAX DOCUMENT EMISSION QUEUE WORKER
+
+       Procesa tax_document_emission_jobs:
+       - prepara tax_document
+       - emite DTE en Relbase
+       - sincroniza inventario post-DTE
+
+       Si TAX_DOCUMENT_EMISSION_QUEUE_ENABLED
+       no existe, el servicio queda habilitado
+       por defecto.
+    ===================================== */
+
+    try {
+      const {
+        startTaxDocumentEmissionQueueWorker,
+      } = await import(
+        "./services/taxDocumentEmissionQueue.service.js"
+      );
+
+      const queueWorker =
+        startTaxDocumentEmissionQueueWorker();
+
+      console.log(
+        "Worker de cola DTE:",
+        queueWorker
+      );
+    } catch (workerError) {
+      console.error(
+        "El backend inició, pero no fue posible iniciar el worker de cola DTE:",
+        workerError?.message ||
+          "Error desconocido"
+      );
+    }
+
     /* =====================================
        RELBASE DTE STATUS WORKER
 
