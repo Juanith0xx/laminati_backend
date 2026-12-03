@@ -225,6 +225,10 @@ export const listAdminProjectsController =
             parseBoolean(
               req.query.is_featured
             ),
+          show_on_home:
+            parseBoolean(
+              req.query.show_on_home
+            ),
           include_deleted:
             parseBoolean(
               req.query.include_deleted

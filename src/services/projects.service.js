@@ -647,6 +647,7 @@ export async function listAdminProjects(
     category,
     is_active,
     is_featured,
+    show_on_home,
     include_deleted = false,
     limit = 50,
     offset = 0,
@@ -728,6 +729,19 @@ export async function listAdminProjects(
 
     conditions.push(
       `p.is_featured = $${params.length}`
+    );
+  }
+
+  if (
+    typeof show_on_home ===
+    "boolean"
+  ) {
+    params.push(
+      show_on_home
+    );
+
+    conditions.push(
+      `p.show_on_home = $${params.length}`
     );
   }
 
@@ -1007,6 +1021,8 @@ export async function createProject(
             description,
             cover_image_url,
             is_featured,
+            show_on_home,
+            home_sort_order,
             is_active,
             sort_order,
             meta_title,
@@ -1017,7 +1033,8 @@ export async function createProject(
           VALUES (
             $1, $2, $3, $4, $5,
             $6, $7, $8, $9, $10,
-            $11, $12, $13, $14, $14
+            $11, $12, $13, $14, $15,
+            $16, $17, $16, $16
           )
           RETURNING *
         `,
@@ -1041,6 +1058,10 @@ export async function createProject(
           ),
           data.is_featured ??
             false,
+          data.show_on_home ??
+            false,
+          data.home_sort_order ??
+            0,
           data.is_active ??
             true,
           data.sort_order ??
@@ -1119,6 +1140,8 @@ export async function updateProject(
       "description",
       "cover_image_url",
       "is_featured",
+      "show_on_home",
+      "home_sort_order",
       "is_active",
       "sort_order",
       "meta_title",
@@ -2084,6 +2107,7 @@ export async function listPublicProjects(
   const {
     category,
     featured,
+    home,
     limit = 24,
     offset = 0,
   } =
@@ -2122,6 +2146,19 @@ export async function listPublicProjects(
     );
   }
 
+  if (
+    typeof home ===
+    "boolean"
+  ) {
+    params.push(
+      home
+    );
+
+    conditions.push(
+      `p.show_on_home = $${params.length}`
+    );
+  }
+
   params.push(
     limit
   );
@@ -2149,6 +2186,8 @@ export async function listPublicProjects(
           p.short_description,
           p.cover_image_url,
           p.is_featured,
+          p.show_on_home,
+          p.home_sort_order,
           p.sort_order,
           p.published_at,
           p.updated_at,
@@ -2164,6 +2203,11 @@ export async function listPublicProjects(
           )}
 
         ORDER BY
+          CASE
+            WHEN p.show_on_home = TRUE
+              THEN p.home_sort_order
+            ELSE 100000
+          END ASC,
           p.is_featured DESC,
           p.sort_order ASC,
           p.published_at DESC,
@@ -2227,6 +2271,8 @@ export async function getPublicProjectBySlug(
           description,
           cover_image_url,
           is_featured,
+          show_on_home,
+          home_sort_order,
           sort_order,
           meta_title,
           meta_description,

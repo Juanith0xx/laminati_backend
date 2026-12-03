@@ -114,6 +114,11 @@ export const listPublicProjectsController =
               req.query.featured
             ),
 
+          home:
+            parseBoolean(
+              req.query.home
+            ),
+
           limit:
             parseInteger(
               req.query.limit,

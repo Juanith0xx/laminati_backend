@@ -97,6 +97,14 @@ export const projectCreateSchema =
         .boolean()
         .optional(),
 
+    show_on_home:
+      z
+        .boolean()
+        .optional(),
+
+    home_sort_order:
+      optionalSortOrder,
+
     is_active:
       z
         .boolean()
