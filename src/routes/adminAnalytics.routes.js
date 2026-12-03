@@ -20,6 +20,10 @@ import {
   getAnalyticsVisitorDetailController,
 } from "../controllers/analytics.controller.js";
 
+import {
+  getAnalyticsFeedbackController,
+} from "../controllers/analyticsFeedback.controller.js";
+
 const router = Router();
 
 router.use(
@@ -65,6 +69,11 @@ router.get(
 router.get(
   "/visitors",
   getAnalyticsVisitorsController
+);
+
+router.get(
+  "/feedback",
+  getAnalyticsFeedbackController
 );
 
 router.get(
