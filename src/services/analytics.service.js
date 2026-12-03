@@ -14,6 +14,7 @@ const ALLOWED_EVENT_TYPES = new Set([
   "QUOTE_CREATED",
   "CHECKOUT_START",
   "ORDER_CREATED",
+  "FEEDBACK",
 ]);
 
 const cleanText = (value, maxLength = 255) => {
