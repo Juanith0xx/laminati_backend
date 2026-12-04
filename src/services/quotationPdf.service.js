@@ -16,6 +16,51 @@ const money = (value) => {
   }).format(Number.isFinite(number) ? number : 0);
 };
 
+const netFromGross = (
+  grossValue,
+  taxRate = 19
+) => {
+  const gross =
+    Number(
+      grossValue ??
+        0
+    );
+
+  const rate =
+    Number(
+      taxRate ??
+        19
+    );
+
+  if (
+    !Number.isFinite(
+      gross
+    )
+  ) {
+    return 0;
+  }
+
+  if (
+    !Number.isFinite(
+      rate
+    ) ||
+    rate <= 0
+  ) {
+    return Math.round(
+      gross
+    );
+  }
+
+  return Math.round(
+    gross /
+      (
+        1 +
+        rate /
+          100
+      )
+  );
+};
+
 const cleanText = (value) => String(value ?? "").trim();
 
 const PDF_IMAGE_TIMEOUT_MS = 8000;
@@ -1292,8 +1337,8 @@ const drawProjectProductHeader = ({
       { key: "quantity", label: "CANT.", x: 308, width: 34, align: "right" },
       { key: "format", label: "FORMATO", x: 342, width: 58, align: "left" },
       { key: "m2", label: "VALOR m²", x: 400, width: 48, align: "right" },
-      { key: "unit", label: "VALOR UNIT.", x: 448, width: 53, align: "right" },
-      { key: "total", label: "TOTAL", x: 501, width: 60, align: "right" },
+      { key: "unit", label: "VALOR NETO", x: 448, width: 53, align: "right" },
+      { key: "total", label: "TOTAL NETO", x: 501, width: 60, align: "right" },
     ];
 
   const headerHeight =
@@ -1458,14 +1503,22 @@ const drawProjectProductRow = ({
 
     unit:
       money(
-        line
-          .unit_price_gross
+        netFromGross(
+          line
+            .unit_price_gross,
+          line
+            .tax_rate
+        )
       ),
 
     total:
       money(
-        line
-          .line_total_gross
+        netFromGross(
+          line
+            .line_total_gross,
+          line
+            .tax_rate
+        )
       ),
   };
 
