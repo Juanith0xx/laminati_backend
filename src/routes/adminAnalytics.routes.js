@@ -18,6 +18,7 @@ import {
   getAnalyticsDevicesController,
   getAnalyticsVisitorsController,
   getAnalyticsVisitorDetailController,
+  getAnalyticsRealtimeController,
 } from "../controllers/analytics.controller.js";
 
 import {
@@ -64,6 +65,11 @@ router.get(
 router.get(
   "/devices",
   getAnalyticsDevicesController
+);
+
+router.get(
+  "/realtime",
+  getAnalyticsRealtimeController
 );
 
 router.get(

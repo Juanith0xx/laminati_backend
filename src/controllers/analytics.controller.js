@@ -9,6 +9,7 @@ import {
   getAnalyticsDevices,
   getAnalyticsVisitors,
   getAnalyticsVisitorDetail,
+  getAnalyticsRealtime,
 } from "../services/analytics.service.js";
 
 export const createAnalyticsEventController = async (req, res, next) => {
@@ -143,6 +144,25 @@ export const getAnalyticsDevicesController = async (req, res, next) => {
   }
 };
 
+
+
+export const getAnalyticsRealtimeController = async (req, res, next) => {
+  try {
+    const data = await getAnalyticsRealtime({
+      activeSeconds:
+        req.query.activeSeconds,
+      limit:
+        req.query.limit,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
 
 export const getAnalyticsVisitorsController = async (req, res, next) => {
   try {

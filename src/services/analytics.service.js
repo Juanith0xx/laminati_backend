@@ -1,6 +1,7 @@
 import pool from "../config/database.js";
 
 const ALLOWED_EVENT_TYPES = new Set([
+  "PRESENCE",
   "PAGE_VIEW",
   "COLLECTION_VIEW",
   "COLLECTION_CLICK",
@@ -350,6 +351,17 @@ export const createAnalyticsEvent = async (payload = {}) => {
 
     const sessionId = sessionResult.rows[0].id;
 
+    // PRESENCE mantiene viva la sesión sin inflar analytics_events.
+    // PAGE_VIEW sigue siendo la fuente para conocer la página actual.
+    if (eventType === "PRESENCE") {
+      await client.query("COMMIT");
+
+      return {
+        session: sessionResult.rows[0],
+        presence: true,
+      };
+    }
+
     const eventResult = await client.query(
       `
         INSERT INTO analytics_events (
@@ -418,6 +430,216 @@ export const createAnalyticsEvent = async (payload = {}) => {
     client.release();
   }
 };
+
+
+const normalizeActiveSeconds = (value, fallback = 90) => {
+  const seconds = Number(value);
+
+  if (!Number.isInteger(seconds) || seconds < 30) {
+    return fallback;
+  }
+
+  return Math.min(seconds, 300);
+};
+
+export const getAnalyticsRealtime = async ({
+  activeSeconds = 90,
+  limit = 8,
+} = {}) => {
+  const windowSeconds =
+    normalizeActiveSeconds(activeSeconds);
+
+  const rowLimit =
+    Math.min(
+      Math.max(
+        Number(limit) || 8,
+        1
+      ),
+      20
+    );
+
+  const [
+    summaryResult,
+    pagesResult,
+    recentResult,
+    activityResult,
+  ] = await Promise.all([
+    pool.query(
+      `
+        WITH active AS (
+          SELECT
+            s.id,
+            s.country_code,
+            s.device_type,
+            s.last_seen_at
+          FROM analytics_sessions s
+          WHERE s.is_suspected_bot = FALSE
+            AND s.last_seen_at >=
+              NOW() - ($1::int * INTERVAL '1 second')
+        )
+        SELECT
+          COUNT(*)::int AS online,
+          COUNT(*) FILTER (
+            WHERE country_code = 'CL'
+          )::int AS chile,
+          COUNT(*) FILTER (
+            WHERE COALESCE(country_code, '') <> 'CL'
+          )::int AS international,
+          COUNT(*) FILTER (
+            WHERE device_type = 'desktop'
+          )::int AS desktop,
+          COUNT(*) FILTER (
+            WHERE device_type = 'mobile'
+          )::int AS mobile,
+          COUNT(*) FILTER (
+            WHERE device_type = 'tablet'
+          )::int AS tablet
+        FROM active
+      `,
+      [windowSeconds]
+    ),
+
+    pool.query(
+      `
+        WITH active AS (
+          SELECT
+            s.id,
+            COALESCE(
+              latest_page.page_path,
+              s.landing_page,
+              '/'
+            ) AS current_path
+          FROM analytics_sessions s
+          LEFT JOIN LATERAL (
+            SELECT e.page_path
+            FROM analytics_events e
+            WHERE e.session_id = s.id
+              AND e.event_type = 'PAGE_VIEW'
+              AND NULLIF(TRIM(e.page_path), '') IS NOT NULL
+            ORDER BY e.created_at DESC
+            LIMIT 1
+          ) latest_page ON TRUE
+          WHERE s.is_suspected_bot = FALSE
+            AND s.last_seen_at >=
+              NOW() - ($1::int * INTERVAL '1 second')
+        )
+        SELECT
+          current_path AS path,
+          COUNT(*)::int AS active
+        FROM active
+        GROUP BY current_path
+        ORDER BY active DESC, current_path ASC
+        LIMIT $2
+      `,
+      [windowSeconds, rowLimit]
+    ),
+
+    pool.query(
+      `
+        SELECT
+          COALESCE(
+            latest_page.page_path,
+            s.landing_page,
+            '/'
+          ) AS current_path,
+          COALESCE(s.country_code, '') AS country_code,
+          COALESCE(s.device_type, 'unknown') AS device_type,
+          s.last_seen_at,
+          GREATEST(
+            0,
+            FLOOR(
+              EXTRACT(
+                EPOCH FROM (
+                  NOW() - s.last_seen_at
+                )
+              )
+            )
+          )::int AS seconds_ago
+        FROM analytics_sessions s
+        LEFT JOIN LATERAL (
+          SELECT e.page_path
+          FROM analytics_events e
+          WHERE e.session_id = s.id
+            AND e.event_type = 'PAGE_VIEW'
+            AND NULLIF(TRIM(e.page_path), '') IS NOT NULL
+          ORDER BY e.created_at DESC
+          LIMIT 1
+        ) latest_page ON TRUE
+        WHERE s.is_suspected_bot = FALSE
+          AND s.last_seen_at >=
+            NOW() - ($1::int * INTERVAL '1 second')
+        ORDER BY s.last_seen_at DESC
+        LIMIT $2
+      `,
+      [windowSeconds, rowLimit]
+    ),
+
+    pool.query(
+      `
+        WITH buckets AS (
+          SELECT
+            generate_series(
+              date_trunc('minute', NOW()) - INTERVAL '4 minutes',
+              date_trunc('minute', NOW()),
+              INTERVAL '1 minute'
+            ) AS bucket_start
+        )
+        SELECT
+          bucket_start,
+          COUNT(s.id)::int AS sessions
+        FROM buckets
+        LEFT JOIN analytics_sessions s
+          ON s.is_suspected_bot = FALSE
+         AND s.last_seen_at >= bucket_start
+         AND s.last_seen_at < bucket_start + INTERVAL '1 minute'
+        GROUP BY bucket_start
+        ORDER BY bucket_start ASC
+      `
+    ),
+  ]);
+
+  const summary =
+    summaryResult.rows[0] || {};
+
+  return {
+    active_window_seconds:
+      windowSeconds,
+    updated_at:
+      new Date().toISOString(),
+    summary: {
+      online:
+        Number(summary.online || 0),
+      chile:
+        Number(summary.chile || 0),
+      international:
+        Number(
+          summary.international || 0
+        ),
+      desktop:
+        Number(summary.desktop || 0),
+      mobile:
+        Number(summary.mobile || 0),
+      tablet:
+        Number(summary.tablet || 0),
+    },
+    pages:
+      pagesResult.rows,
+    recent:
+      recentResult.rows,
+    activity:
+      activityResult.rows.map(
+        (row) => ({
+          bucket_start:
+            row.bucket_start,
+          sessions:
+            Number(
+              row.sessions || 0
+            ),
+        })
+      ),
+  };
+};
+
 
 // Todas las metricas excluyen sesiones marcadas como sospechosas; los datos se conservan.
 export const getAnalyticsOverview = async ({ days = 30 } = {}) => {
