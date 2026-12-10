@@ -1,0 +1,128 @@
+{
+  "version": 1,
+  "catalog_url": "https://abetlaminati.com/wp-content/themes/wk-hello-theme__child/cache/api_collections_cache.json",
+  "source": "ABET_PUBLISHED_DIGITAL_REFERENCE",
+  "created_at": "2026-12-10T15:58:12.605Z",
+  "catalog_count": 696,
+  "selected_codes": [
+    "431",
+    "810"
+  ],
+  "results": [
+    {
+      "code": "431",
+      "name": "Rosso",
+      "collections": [
+        {
+          "id": "49",
+          "name": "HR-LAQ",
+          "application": [
+            "interior"
+          ],
+          "eliminated": false
+        },
+        {
+          "id": "2",
+          "name": "Colours",
+          "application": [
+            "interior"
+          ],
+          "eliminated": false
+        }
+      ],
+      "eliminated": null,
+      "name_published": "Rosso",
+      "status": "OK",
+      "colors": [
+        {
+          "rank": 1,
+          "hex": "#9D2620",
+          "rgb": [
+            157,
+            38,
+            32
+          ],
+          "cmyk": [
+            0,
+            75.8,
+            79.6,
+            38.4
+          ],
+          "area": 1
+        }
+      ],
+      "source_url": "https://toolkit.abetlaminati.com/api/decorativi/colori/431",
+      "fetched_at": "2026-12-10T15:58:15.003Z"
+    },
+    {
+      "code": "810",
+      "name": "Mini Bianco",
+      "collections": [
+        {
+          "id": "27",
+          "name": "Labgrade",
+          "application": [
+            "interior"
+          ],
+          "eliminated": false
+        },
+        {
+          "id": "49",
+          "name": "HR-LAQ",
+          "application": [
+            "interior"
+          ],
+          "eliminated": false
+        },
+        {
+          "id": "25",
+          "name": "Full-Colour",
+          "application": [
+            "interior"
+          ],
+          "eliminated": false
+        },
+        {
+          "id": "2",
+          "name": "Colours",
+          "application": [
+            "interior"
+          ],
+          "eliminated": false
+        }
+      ],
+      "eliminated": null,
+      "name_published": "Mini Bianco",
+      "status": "OK",
+      "colors": [
+        {
+          "rank": 1,
+          "hex": "#F8EDDF",
+          "rgb": [
+            248,
+            237,
+            223
+          ],
+          "cmyk": [
+            0,
+            4.4,
+            10.1,
+            2.7
+          ],
+          "area": 1
+        }
+      ],
+      "source_url": "https://toolkit.abetlaminati.com/api/decorativi/colori/810",
+      "fetched_at": "2026-12-10T15:58:16.832Z"
+    }
+  ],
+  "summary": {
+    "OK": 2,
+    "NO_COLORS": 0,
+    "INVALID_DATA": 0,
+    "NOT_FOUND": 0,
+    "multi_color": 0,
+    "total_colors": 2,
+    "pending": 0
+  }
+}

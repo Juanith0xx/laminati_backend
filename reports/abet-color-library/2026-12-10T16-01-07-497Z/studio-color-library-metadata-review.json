@@ -1,0 +1,16 @@
+{
+  "warnings": [
+    {
+      "code": "766",
+      "field": "name",
+      "original": " ",
+      "resolution": "CODE_ONLY"
+    },
+    {
+      "code": "766",
+      "field": "name_published",
+      "original": " ",
+      "resolution": "EMPTY_OR_INVALID_TO_NULL"
+    }
+  ]
+}

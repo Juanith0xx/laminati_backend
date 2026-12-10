@@ -1,0 +1,10 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {catalogEntries,normalizeColors} from './normalize.mjs';
+const color={hex:'#f8eddf',rgb:[248,237,223],cmyk:[0,4.4,10.1,2.7],area:1};
+test('catálogo indexado y código preservado',()=>assert.equal(catalogEntries({'0810':{_id:810,title:'MINI BIANCO',collection:[{ID:'37',title:'MEG'}]}})[0].code,'0810'));
+test('Mini Bianco',()=>assert.equal(normalizeColors({code:'810',data:[color]},'810')[0].hex,'#F8EDDF'));
+test('multicolor',()=>assert.equal(normalizeColors({code:'810',data:[color,{hex:'#000000',rgb:[0,0,0],area:.2}]},'810').length,2));
+test('rechaza RGB inconsistente',()=>assert.throws(()=>normalizeColors({code:'810',data:[{...color,rgb:[0,0,0]}]},'810')));
+test('rechaza código distinto',()=>assert.throws(()=>normalizeColors({code:'431',data:[color]},'810')));
+test('data vacío',()=>assert.deepEqual(normalizeColors({code:'810',data:[]},'810'),[]));

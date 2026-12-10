@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {studioPoolOptions} from '../src/config/studioDatabase.options.mjs';
+const url='postgresql://laminati_studio_reader:fake%40pw@example.test:12345/railway';
+const env={STUDIO_DATABASE_URL:url};
+test('pool independiente y TLS verificado por defecto',()=>{const o=studioPoolOptions(env);assert.equal(o.user,'laminati_studio_reader');assert.equal(o.password,'fake@pw');assert.equal(o.host,'example.test');assert.equal(o.database,'railway');assert.equal(o.port,12345);assert.equal(o.ssl.rejectUnauthorized,true);assert.equal(o.max,3);assert.match(o.options,/default_transaction_read_only=on/);});
+test('sin URL no utiliza DB_HOST ni DATABASE_URL',()=>assert.throws(()=>studioPoolOptions({DB_HOST:'localhost',DATABASE_URL:url}),/falta STUDIO_DATABASE_URL/));
+test('rechaza administrador y opciones URL que podrían sobrescribir TLS',()=>{for(const u of [url.replace('laminati_studio_reader','postgres'),url+'?sslmode=disable',url+'?options=-c%20default_transaction_read_only=off',url+'#x','http://example.test'])assert.throws(()=>studioPoolOptions({STUDIO_DATABASE_URL:u}));});
+test('verify-full admite CA de confianza',()=>{const o=studioPoolOptions({...env,STUDIO_DB_SSL_CA_FILE:'/fake/ca.pem'},()=> 'TEST_CA');assert.equal(o.ssl.ca,'TEST_CA');assert.equal(o.ssl.rejectUnauthorized,true);assert.equal(o.ssl.checkServerIdentity,undefined);});
+test('verify-ca requiere CA explícita y conserva verificación de cadena',()=>{assert.throws(()=>studioPoolOptions({...env,STUDIO_DB_SSL_MODE:'verify-ca'}),/requiere/);const o=studioPoolOptions({...env,STUDIO_DB_SSL_MODE:'verify-ca',STUDIO_DB_SSL_CA_FILE:'/fake'},()=> 'TEST_CA');assert.equal(o.ssl.rejectUnauthorized,true);assert.equal(o.ssl.checkServerIdentity(),undefined);});
+test('require es opt-in explícito, sin modo TLS desactivado',()=>{assert.equal(studioPoolOptions({...env,STUDIO_DB_SSL_MODE:'require'}).ssl.rejectUnauthorized,false);assert.throws(()=>studioPoolOptions({...env,STUDIO_DB_SSL_MODE:'disable'}));});

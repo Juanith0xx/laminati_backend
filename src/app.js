@@ -28,6 +28,8 @@ import adminSalesAccessRoutes from "./routes/adminSalesAccess.routes.js";
 
 import productRoutes from "./routes/products.routes.js";
 
+import studioRoutes from "./routes/studio.routes.js";
+
 import catalogRoutes from "./routes/catalog.routes.js";
 
 import relbaseRoutes from "./routes/relbase.routes.js";
@@ -235,6 +237,11 @@ app.use(
   "/api/products",
   productRoutes
 );
+
+// Studio: habilitación explícita; no altera rutas comerciales.
+if (process.env.STUDIO_API_ENABLED === "true") {
+  app.use("/api/studio", studioRoutes);
+}
 
 app.use(
   "/api/catalog",
