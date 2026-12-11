@@ -500,10 +500,10 @@ export const updateProjectBoard = async ({ quotationId, actorUserId, body = {} }
     if (JSON.stringify(locked) !== JSON.stringify(current)) throw serviceError("La cotización cambió. Actualiza e intenta nuevamente.",409);
     result = await client.query(
     `UPDATE quotation_project_management
-     SET stage=$2, priority=$3, assigned_to=$4, channel=$5, next_action=$6, next_action_at=$7,
+     SET stage=$2::varchar, priority=$3, assigned_to=$4, channel=$5, next_action=$6, next_action_at=$7,
          lost_reason=$8, lost_observation=$10,
-         lost_at=CASE WHEN $2 <> 'LOST' THEN NULL WHEN stage <> 'LOST' THEN NOW() ELSE lost_at END,
-         lost_by=CASE WHEN $2 <> 'LOST' THEN NULL WHEN stage <> 'LOST' THEN $11::uuid ELSE lost_by END,
+         lost_at=CASE WHEN $2::varchar <> 'LOST' THEN NULL WHEN stage <> 'LOST' THEN NOW() ELSE lost_at END,
+         lost_by=CASE WHEN $2::varchar <> 'LOST' THEN NULL WHEN stage <> 'LOST' THEN $11::uuid ELSE lost_by END,
          won_at=CASE WHEN $9::boolean THEN COALESCE(won_at,NOW()) ELSE NULL END,
          last_activity_at=NOW()
      WHERE quotation_id=$1 RETURNING *`,
