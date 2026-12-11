@@ -1,3 +1,4 @@
+import { rankDecors } from './decorSearch.mjs';
 import { findColorMatches } from './colorMatch.mjs';
 import { normalizeHex } from '../../utils/color/ciede2000.mjs';
 
@@ -42,7 +43,6 @@ const bad = message => { throw new StudioInputError(message); };
 const text = (v,key,max=120) => { if(v===undefined)return null; if(typeof v!=='string'||!v.trim()||v.trim().length>max)bad(`${key} inválido`); return v.trim(); };
 const integer = (v,key,def,min,max) => {if(v===undefined)return def;if(typeof v!=='string'||!/^\d+$/.test(v)||!Number.isSafeInteger(Number(v))||Number(v)<min||Number(v)>max)bad(`${key} debe ser entero entre ${min} y ${max}`);return Number(v);};
 const bool = (v,key,def) => {if(v===undefined)return def;if(v==='true')return true;if(v==='false')return false;return bad(`${key} debe ser true o false`);};
-const folded = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const filters = q => ({ collection:text(q.collection,'collection'),category:text(q.category,'category'),localOnly:bool(q.local_only,'local_only',true) });
 export function parseMatchQuery(q={}) {
   let hex;try{hex=normalizeHex(q.hex);}catch(e){bad(e.message);}
@@ -87,7 +87,7 @@ export function createStudioColorService({db,signImage,onImageError=()=>{}}){
   return {
     async match(query){const opts=parseMatchQuery(query);const rows=eligible(await load(),opts);const out=findColorMatches(rows,opts);return {...out,query:{...out.query,category:opts.category},matches:await attachImages(out.matches)};},
     async collections(query){const opts=filters(query);const rows=group(eligible(await load(),opts));const counts=new Map();for(const d of rows)for(const c of new Set(d.collections))counts.set(c,(counts.get(c)||0)+1);return {success:true,collections:[...counts].map(([name,decor_count])=>({name,decor_count})).sort((a,b)=>a.name.localeCompare(b.name,'es')),filters:{collection:opts.collection,category:opts.category,local_only:opts.localOnly}};},
-    async list(query){const opts=parseListQuery(query);let decors=group(eligible(await load(),opts));if(opts.search){const s=folded(opts.search);decors=decors.filter(d=>folded(d.decor_code).includes(s)||folded(d.decor_name).includes(s));}decors.sort((a,b)=>a.decor_code.localeCompare(b.decor_code,'en',{numeric:true}));const total=decors.length;return {success:true,pagination:{page:opts.page,limit:opts.limit,total,total_pages:Math.ceil(total/opts.limit)},decors:await attachImages(decors.slice((opts.page-1)*opts.limit,opts.page*opts.limit)),disclaimer};},
+    async list(query){const opts=parseListQuery(query);const decors=rankDecors(group(eligible(await load(),opts)),opts.search);const total=decors.length;return {success:true,pagination:{page:opts.page,limit:opts.limit,total,total_pages:Math.ceil(total/opts.limit)},decors:await attachImages(decors.slice((opts.page-1)*opts.limit,opts.page*opts.limit)),disclaimer};},
     async detail(code,query){code=parseCode(code);const opts=filters(query);const decors=group(eligible((await load()).filter(r=>r.decor_code===code),opts));if(!decors.length)return null;return {success:true,decor:(await attachImages(decors))[0],disclaimer};},
     async statistics(){const rows=await load();const decors=group(rows);return {success:true,statistics:{decoratives:decors.length,color_profiles:rows.length,unique_hex:new Set(rows.map(r=>r.hex_color)).size,collections:new Set(decors.flatMap(d=>d.collections)).size,local_products:new Set(decors.flatMap(d=>d.products.map(p=>p.product_id))).size,decors_with_local_products:decors.filter(d=>d.has_local_products).length,decors_without_local_products:decors.filter(d=>!d.has_local_products).length},scope:'non_eliminated_and_public_local_products'};}
   };

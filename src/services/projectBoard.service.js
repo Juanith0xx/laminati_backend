@@ -134,6 +134,17 @@ const filters = (query = {}) => {
     );
   }
 
+  const date = (value) => {
+    const v = clean(value);
+    if (!v) return null;
+    const parsed = new Date(`${v}T00:00:00Z`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0,10) !== v || v.startsWith("0000")) throw serviceError("Fecha inválida");
+    return v;
+  };
+  const from = date(query.from), to = date(query.to);
+  if (from && to && from > to) throw serviceError("El rango de fechas es inválido");
+  if (from) conditions.push(`q.created_at >= (${add(from)}::date::timestamp AT TIME ZONE 'America/Santiago')`);
+  if (to) conditions.push(`q.created_at < ((${add(to)}::date + 1)::timestamp AT TIME ZONE 'America/Santiago')`);
   return { values, where: conditions.join(" AND ") };
 };
 
@@ -156,7 +167,7 @@ export const listProjectBoard = async ({ query = {} } = {}) => {
        COALESCE(qpm.priority, 'MEDIUM') AS priority,
        COALESCE(qpm.assigned_to, q.created_by) AS assigned_to,
        qpm.channel, qpm.next_action,
-       qpm.next_action_at, qpm.lost_reason, qpm.won_at,
+       qpm.next_action_at, qpm.lost_reason, qpm.lost_observation, qpm.lost_at, qpm.lost_by, qpm.won_at,
        COALESCE(qpm.last_activity_at, q.updated_at, q.created_at) AS last_activity_at,
        CONCAT_WS(' ', assigned.first_name, assigned.last_name) AS assigned_name,
        CONCAT_WS(' ', creator.first_name, creator.last_name) AS created_by_name,
@@ -226,6 +237,7 @@ export const listProjectBoard = async ({ query = {} } = {}) => {
       won_quotations: count("WON"),
       lost_projects: count("LOST"),
       lost_quotations: count("LOST"),
+      total_lost: projects.filter(p => p.stage === "LOST").reduce((sum,p) => sum + num(p.total), 0),
       total_quoted: projects.reduce((sum,p) => sum + num(p.total), 0),
     },
   };
@@ -473,16 +485,29 @@ export const updateProjectBoard = async ({ quotationId, actorUserId, body = {} }
   const nextActionAt = body.next_action_at === undefined ? current.next_action_at : (clean(body.next_action_at) || null);
   const lostReason = stage === "LOST" ? (clean(body.lost_reason ?? current.lost_reason) || null) : null;
 
+  const lostObservation = stage === "LOST" ? (clean(body.lost_observation === undefined ? current.lost_observation : body.lost_observation) || null) : null;
+  const lossChanged = lostReason !== current.lost_reason || lostObservation !== current.lost_observation;
+  const registeringLoss = stage === "LOST" && (current.stage !== "LOST" || body.lost_reason !== undefined || body.lost_observation !== undefined);
+  if (registeringLoss && (!lostReason || !lostObservation)) throw serviceError("Indica el motivo y la observación de pérdida");
+  if (registeringLoss && (lostReason.length > 150 || lostObservation.length > 1000)) throw serviceError("Motivo u observación demasiado largos");
   const isWon = stage === "WON";
 
-  const result = await pool.query(
+  const client = await pool.connect();
+  let result;
+  try {
+    await client.query("BEGIN");
+    const locked = (await client.query("SELECT * FROM quotation_project_management WHERE quotation_id=$1 FOR UPDATE", [id])).rows[0];
+    if (JSON.stringify(locked) !== JSON.stringify(current)) throw serviceError("La cotización cambió. Actualiza e intenta nuevamente.",409);
+    result = await client.query(
     `UPDATE quotation_project_management
      SET stage=$2, priority=$3, assigned_to=$4, channel=$5, next_action=$6, next_action_at=$7,
-         lost_reason=$8,
+         lost_reason=$8, lost_observation=$10,
+         lost_at=CASE WHEN $2 <> 'LOST' THEN NULL WHEN stage <> 'LOST' THEN NOW() ELSE lost_at END,
+         lost_by=CASE WHEN $2 <> 'LOST' THEN NULL WHEN stage <> 'LOST' THEN $11::uuid ELSE lost_by END,
          won_at=CASE WHEN $9::boolean THEN COALESCE(won_at,NOW()) ELSE NULL END,
          last_activity_at=NOW()
      WHERE quotation_id=$1 RETURNING *`,
-    [id,stage,priority,assignedTo,channel,nextAction,nextActionAt,lostReason,isWon]
+    [id,stage,priority,assignedTo,channel,nextAction,nextActionAt,lostReason,isWon,lostObservation,actorId]
   );
 
   const changes = [];
@@ -496,14 +521,21 @@ export const updateProjectBoard = async ({ quotationId, actorUserId, body = {} }
   }
   if (nextAction !== current.next_action || String(nextActionAt||"") !== String(current.next_action_at||"")) changes.push("Próxima acción actualizada");
 
+  if (lossChanged) changes.push("Motivo u observación de pérdida actualizados");
   if (changes.length) {
-    await pool.query(
+    await client.query(
       `INSERT INTO quotation_project_events
        (quotation_id,event_type,title,description,actor_user_id,metadata)
        VALUES ($1,'PROJECT_UPDATED','Cotización actualizada',$2,$3,$4::jsonb)`,
-      [id,changes.join(" · "),actorId,JSON.stringify({stage,priority,channel})]
+      [id,changes.join(" · "),actorId,JSON.stringify({stage,priority,channel,lost_reason:lostReason,lost_observation:lostObservation,previous_lost_reason:current.lost_reason,previous_lost_observation:current.lost_observation})]
     );
   }
+
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally { client.release(); }
 
   if (stage !== current.stage) {
     await notifyStageChange({
