@@ -581,7 +581,7 @@ export const registerCompany = async (req, res) => {
 /* =========================================
    INICIO DE SESIÓN
 ========================================= */
-export const login = async (req, res) => {
+const loginAccount = async (req, res, mobile = false) => {
   const validation = loginSchema.safeParse(req.body);
 
   if (!validation.success) {
@@ -699,7 +699,12 @@ export const login = async (req, res) => {
       role: user.role,
     });
 
-    setAuthCookie(res, token);
+    if (mobile) {
+      res.set("Cache-Control", "no-store");
+      res.set("Pragma", "no-cache");
+    } else {
+      setAuthCookie(res, token);
+    }
 
     await recordAuthEventSafely({
       userId: user.id,
@@ -719,6 +724,10 @@ export const login = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: "Inicio de sesión correcto",
+      ...(mobile ? {
+        access_token: token,
+        token_type: "Bearer",
+      } : {}),
       user: {
         ...publicUser,
         role_label: getRoleLabel(user.role),
@@ -741,6 +750,22 @@ export const login = async (req, res) => {
       message: "No fue posible iniciar sesión",
     });
   }
+};
+
+// Mismo flujo, credenciales, roles y auditoría para ambas plataformas.
+// El navegador conserva exclusivamente su cookie HttpOnly.
+export const login = (req, res) => loginAccount(req, res);
+
+export const loginMobile = (req, res) => {
+  res.set("Cache-Control", "no-store");
+  // Defensa adicional para navegadores. No es una prueba de identidad del cliente.
+  if (req.get("origin") || req.get("sec-fetch-mode")) {
+    return res.status(403).json({
+      success: false,
+      message: "Utiliza el acceso web para iniciar sesión desde un navegador",
+    });
+  }
+  return loginAccount(req, res, true);
 };
 
 /* =========================================
@@ -781,6 +806,7 @@ export const logout = async (req, res) => {
 };
 
 export const me = async (req, res) => {
+  res.set("Cache-Control", "no-store");
   try {
     const result =
       await pool.query(
@@ -1490,6 +1516,7 @@ export const realtimeToken = async (
    HttpOnly y nunca se expone al navegador.
 ========================================= */
 export const session = async (req, res) => {
+  res.set("Cache-Control", "no-store");
   const expiresAt =
     Number(req.auth?.decoded?.exp || 0) * 1000;
 

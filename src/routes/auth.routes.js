@@ -9,6 +9,7 @@ import {
   register,
   registerCompany,
   login,
+  loginMobile,
   logout,
   me,
   updateMe,
@@ -89,6 +90,13 @@ router.post(
   "/login",
   loginLimiter,
   login
+);
+
+// Se comparte el mismo limitador; no se duplica el cupo de intentos.
+router.post(
+  "/mobile/login",
+  loginLimiter,
+  loginMobile
 );
 
 router.post(

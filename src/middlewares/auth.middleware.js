@@ -222,6 +222,7 @@ export const authenticate = async (req, res, next) => {
         JOIN roles r
           ON r.id = u.role_id
         WHERE u.id = $1
+          AND u.deleted_at IS NULL
         LIMIT 1
       `,
       [decoded.sub]
