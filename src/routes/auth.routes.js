@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { getAuthTokenFromRequest } from "../utils/authCookie.js";
 import rateLimit from "express-rate-limit";
 
 import {
@@ -107,6 +108,20 @@ router.post(
 router.get(
   "/me",
   authenticate,
+  me
+);
+
+router.get(
+  "/viewer",
+  (req, res, next) => {
+    res.set("Cache-Control", "no-store");
+
+    if (!getAuthTokenFromRequest(req)) {
+      return res.json({ success: true, user: null });
+    }
+
+    return authenticate(req, res, next);
+  },
   me
 );
 
