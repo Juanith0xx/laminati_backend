@@ -733,6 +733,7 @@ export const getAnalyticsProducts = async ({ days = 30, limit = 20 } = {}) => {
 
   const result = await pool.query(
     `
+      WITH ranked AS (
       SELECT
         e.product_id,
         e.product_code,
@@ -792,6 +793,26 @@ export const getAnalyticsProducts = async ({ days = 30, limit = 20 } = {}) => {
         p.internal_code
       ORDER BY engagement_score DESC, views DESC, clicks DESC, e.product_code ASC
       LIMIT $2
+      )
+      SELECT ranked.*, COALESCE(recent.items, '[]'::jsonb) AS recent_clicks
+      FROM ranked
+      LEFT JOIN LATERAL (
+        SELECT jsonb_agg(to_jsonb(click) ORDER BY click.created_at DESC, click.id DESC) AS items
+        FROM (
+          SELECT e.id, e.created_at, s.city, s.commune
+          FROM analytics_events e
+          JOIN analytics_sessions s ON s.id = e.session_id
+          WHERE ranked.clicks > 0
+            AND e.product_code = ranked.product_code
+            AND e.product_id IS NOT DISTINCT FROM ranked.product_id
+            AND e.event_type = 'PRODUCT_CLICK'
+            AND e.created_at >= NOW() - ($1::int * INTERVAL '1 day')
+            AND s.is_suspected_bot = FALSE
+          ORDER BY e.created_at DESC, e.id DESC
+          LIMIT 5
+        ) click
+      ) recent ON TRUE
+      ORDER BY ranked.engagement_score DESC, ranked.views DESC, ranked.clicks DESC, ranked.product_code ASC
     `,
     [periodDays, rowLimit]
   );
