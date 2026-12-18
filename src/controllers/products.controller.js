@@ -2139,6 +2139,8 @@ export const getProductBySlug = async (
           SELECT
 
             v.*,
+            p.is_presale,
+            CASE WHEN p.is_presale THEN p.presale_estimated_arrival::text END AS presale_estimated_arrival,
 
             GREATEST(
 
@@ -2155,6 +2157,7 @@ export const getProductBySlug = async (
             ) AS warehouse_available_web
 
           FROM vw_product_catalog v
+          JOIN products p ON p.id = v.id
 
           LEFT JOIN inventory i
 
@@ -2313,6 +2316,8 @@ export const getProductBySlug = async (
           robots_follow,
 
           is_featured,
+          is_presale,
+          presale_estimated_arrival,
 
           created_at,
 
