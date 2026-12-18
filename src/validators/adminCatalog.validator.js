@@ -436,6 +436,9 @@ export const createProductSchema = z.object({
     .optional()
     .default(false),
 
+  is_presale: z.boolean().default(false),
+  presale_estimated_arrival: z.iso.date().nullable().optional(),
+
   allow_sale: z
     .boolean()
     .optional()
@@ -605,6 +608,9 @@ export const updateProductSchema = z
     is_featured: z
       .boolean()
       .optional(),
+
+    is_presale: z.boolean().optional(),
+    presale_estimated_arrival: z.iso.date().nullable().optional(),
 
     allow_sale: z
       .boolean()

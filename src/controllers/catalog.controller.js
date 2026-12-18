@@ -1,5 +1,20 @@
 import pool from "../config/database.js";
 
+export const getPresaleAvailability = async (_req, res, next) => {
+  try {
+    const { rows: [row] } = await pool.query(`
+      SELECT EXISTS (
+        SELECT 1 FROM products
+        WHERE is_presale AND is_active AND is_published
+      ) AS available
+    `);
+    res.set("Cache-Control", "no-store");
+    return res.json({ success: true, available: row.available });
+  } catch (error) {
+    return next(error);
+  }
+};
+
 /* =========================================
    OBTENER FILTROS DEL CATÁLOGO
 ========================================= */

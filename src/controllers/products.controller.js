@@ -1074,6 +1074,7 @@ export const getProducts = async (req, res) => {
 
 *    ========================================= */
 
+    const presaleOnly = req.query.presale === "true";
     const featuredValue = parseBoolean(featured);
 
     const inStockValue = parseBoolean(in_stock);
@@ -1150,7 +1151,9 @@ export const getProducts = async (req, res) => {
 
       "is_published = TRUE",
 
-      `(
+      presaleOnly
+        ? "EXISTS (SELECT 1 FROM products p WHERE p.id = web_catalog.id AND p.is_presale)"
+        : `(
         allow_sale = TRUE
         OR commercial_mode = 'PROJECT_ONLY'
       )`,
@@ -1699,6 +1702,9 @@ export const getProducts = async (req, res) => {
           primary_image_alt,
 
           is_featured
+          ${presaleOnly ? `, allow_sale,
+            (SELECT p.presale_estimated_arrival::text FROM products p WHERE p.id = web_catalog.id)
+              AS presale_estimated_arrival` : ""}
 
         FROM web_catalog
 

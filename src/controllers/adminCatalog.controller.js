@@ -2011,6 +2011,8 @@ export const getAdminProducts = async (req, res) => {
         is_active,
         is_published,
         is_featured,
+        (SELECT p.is_presale FROM products p WHERE p.id = vw_product_catalog.id) AS is_presale,
+        (SELECT p.presale_estimated_arrival::text FROM products p WHERE p.id = vw_product_catalog.id) AS presale_estimated_arrival,
         allow_sale,
         sort_order,
 
@@ -2396,6 +2398,8 @@ export const createAdminProduct = async (req, res) => {
     is_active,
     is_published,
     is_featured,
+    is_presale,
+    presale_estimated_arrival,
     allow_sale,
     sort_order,
   } = validation.data;
@@ -2637,15 +2641,15 @@ export const createAdminProduct = async (req, res) => {
           category_id,brand_id,collection_id,commercial_mode,project_family_id,
           sku,internal_code,relbase_product_id,name,slug,short_description,description,
           base_price,tax_rate,width_mm,height_mm,thickness_mm,weight_kg,color,finish,texture,
-          is_active,is_published,is_featured,allow_sale,sort_order
+          is_active,is_published,is_featured,allow_sale,sort_order,is_presale,presale_estimated_arrival
         ) VALUES (
-          $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26
+          $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28
         )
         RETURNING
           id,category_id,brand_id,collection_id,commercial_mode,project_family_id,
           sku,internal_code,relbase_product_id,name,slug,short_description,description,
           base_price,tax_rate,width_mm,height_mm,thickness_mm,weight_kg,color,finish,texture,
-          is_active,is_published,is_featured,allow_sale,sort_order,created_at,updated_at
+          is_active,is_published,is_featured,allow_sale,sort_order,is_presale,presale_estimated_arrival::text,created_at,updated_at
       `,
       [
         category_id,resolvedBrandId,collection_id || null,resolvedCommercialMode,resolvedProjectFamilyId,
@@ -2655,7 +2659,7 @@ export const createAdminProduct = async (req, res) => {
         isProjectOnly ? null : (height_mm ?? null),
         isProjectOnly ? null : (thickness_mm ?? null),
         isProjectOnly ? null : (weight_kg ?? null),isProjectOnly ? null : (color || null),isProjectOnly ? null : (finish || null),texture || null,
-        is_active,is_published,is_featured,resolvedAllowSale,sort_order,
+        is_active,is_published,is_featured,resolvedAllowSale,sort_order,is_presale,presale_estimated_arrival ?? null,
       ]
     );
 
@@ -2776,6 +2780,8 @@ export const createAdminProduct = async (req, res) => {
               is_active,
               is_published,
               is_featured,
+              is_presale,
+              presale_estimated_arrival::text,
               allow_sale,
               sort_order,
               created_at,
@@ -3187,6 +3193,8 @@ export const updateAdminProduct = async (req, res) => {
       "is_active",
       "is_published",
       "is_featured",
+      "is_presale",
+      "presale_estimated_arrival",
       "allow_sale",
       "sort_order",
     ];
@@ -3255,6 +3263,8 @@ export const updateAdminProduct = async (req, res) => {
           is_active,
           is_published,
           is_featured,
+          is_presale,
+          presale_estimated_arrival::text,
           allow_sale,
           sort_order,
 
@@ -3346,6 +3356,8 @@ export const updateAdminProduct = async (req, res) => {
                 is_active,
                 is_published,
                 is_featured,
+                is_presale,
+                presale_estimated_arrival::text,
                 allow_sale,
                 sort_order,
                 created_at,
