@@ -63,7 +63,7 @@ const resolveDefaultAccount = () => {
   };
 };
 
-const resolveSenderAccount = (sender = null) => {
+const resolveSenderAccount = (sender = null, allowDefaultSender = false) => {
   const senderEmail = normalizeEmail(sender?.email);
   const senderName = cleanText(sender?.name);
 
@@ -100,6 +100,15 @@ const resolveSenderAccount = (sender = null) => {
   const configuredPassword = cleanText(process.env[`EMAIL_${key}_PASSWORD`]);
 
   if (!configuredPassword) {
+    if (allowDefaultSender) {
+      return {
+        ...defaultAccount,
+        fromName: senderName || defaultAccount.fromName,
+        replyTo: senderEmail,
+      };
+    }
+
+
     const error = new Error(
       `La cuenta ${senderEmail} no posee credenciales SMTP configuradas. ` +
       `Configura EMAIL_${key}_PASSWORD en Railway.`
@@ -167,6 +176,7 @@ export const sendTransactionalEmail = async ({
   messageId = null,
   attachments = [],
   sender = null,
+  allowDefaultSender = false,
 }) => {
   const recipient = normalizeEmail(to);
   const normalizedSubject = cleanText(subject);
@@ -183,7 +193,7 @@ export const sendTransactionalEmail = async ({
     throw error;
   }
 
-  const account = resolveSenderAccount(sender);
+  const account = resolveSenderAccount(sender, allowDefaultSender);
   const transporter = getTransporterForAccount(account);
 
   const info = await transporter.sendMail({

@@ -298,6 +298,7 @@ export const emailQuotationController = async (
       quotationId: req.params.quotationId,
       body: req.body || {},
       senderUserId: req.user.id,
+      allowDefaultSender: req.user.role === "VENDEDOR",
     });
 
     const sentCount =

@@ -4797,6 +4797,7 @@ export const emailQuotation = async ({
   quotationId,
   body = {},
   senderUserId,
+  allowDefaultSender = false,
 }) => {
   const {
     quotation,
@@ -5035,6 +5036,7 @@ export const emailQuotation = async ({
               ? emailTemplate.attachments
               : [],
           sender,
+          allowDefaultSender,
         });
 
       await markQuotationEmailSent({
