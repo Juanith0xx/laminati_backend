@@ -195,6 +195,7 @@ import {
 
 import {
   listAdminAuthHistory,
+  listAdminOnlineUsers,
   listAdminUserAuthHistory,
 } from "../controllers/adminAuthHistory.controller.js";
 
@@ -334,6 +335,11 @@ router.delete(
 router.get(
   "/auth-history",
   listAdminAuthHistory
+);
+
+router.get(
+  "/auth-history/online-users",
+  listAdminOnlineUsers
 );
 
 router.get(

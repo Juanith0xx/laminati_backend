@@ -1,4 +1,5 @@
 import pool from "../config/database.js";
+import { getOnlineUserIds, getUserPresence } from "../services/realtime.service.js";
 
 const EVENT_TYPES = new Set([
   "LOGIN_SUCCESS",
@@ -440,6 +441,39 @@ export const listAdminAuthHistory = async (
       error,
       "No fue posible obtener el historial de accesos"
     );
+  }
+};
+
+export const listAdminOnlineUsers = async (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  try {
+    const onlineIds = getOnlineUserIds();
+    if (onlineIds.length === 0) return res.json({ data: [] });
+
+    const { rows } = await pool.query(
+      `SELECT u.id, u.first_name, u.last_name, u.email, r.name AS role
+       FROM users u
+       JOIN roles r ON r.id = u.role_id
+       WHERE u.id = ANY($1::uuid[]) AND u.is_active = TRUE AND u.deleted_at IS NULL
+       ORDER BY u.first_name, u.last_name, u.id`,
+      [onlineIds]
+    );
+
+    const data = rows.flatMap((user) => {
+      const presence = getUserPresence(user.id);
+      if (!presence.is_online) return [];
+
+      return [{
+        ...user,
+        connected_at: presence.connected_at,
+        active_sessions: presence.active_sessions,
+        device_type: presence.device_type,
+      }];
+    });
+
+    return res.json({ data });
+  } catch (error) {
+    return sendError(res, error, "No fue posible obtener los usuarios en línea");
   }
 };
 

@@ -291,6 +291,9 @@ export const getPresenceForUsers = (
   return result;
 };
 
+export const getOnlineUserIds = () =>
+  [...activeSessionsByUser.keys()];
+
 export const getOnlineUserCount = () => {
   let total = 0;
 
