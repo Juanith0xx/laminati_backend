@@ -525,6 +525,10 @@ const assertOrderCanUsePickup = (
       .trim()
       .toUpperCase();
 
+  if (order.fulfillment_status === "DELIVERED") {
+    throw createServiceError("Este pedido ya fue entregado.", 409, "PICKUP_ALREADY_DELIVERED");
+  }
+
   if (orderStatus === "CANCELLED") {
     throw createServiceError(
       "No se puede gestionar retiro para una orden cancelada",
@@ -1842,6 +1846,8 @@ const failScan =
 export const consumeStorePickupQr =
   async ({
     token,
+    preview = false,
+    verification,
     scannedBy,
     scannerRole,
     ipAddress = null,
@@ -1924,7 +1930,8 @@ export const consumeStorePickupQr =
               sp.revoked_at,
               sp.revoke_reason,
 
-              o.order_number,
+              o.order_number, o.customer_name, o.customer_rut, o.customer_phone,
+              a.kind, a.full_name, a.rut, a.phone,
               o.status AS order_status,
               o.payment_status AS order_payment_status,
               o.fulfillment_status,
@@ -1942,6 +1949,7 @@ export const consumeStorePickupQr =
             INNER JOIN payments p
               ON p.order_id = o.id
 
+            LEFT JOIN order_pickup_authorizations a ON a.order_id = o.id
             WHERE sp.token_hash = $1
 
             LIMIT 1
@@ -2149,6 +2157,34 @@ export const consumeStorePickupQr =
         );
       }
 
+      if (pickupStatus !== "ACTIVE") {
+        throw createServiceError("El retiro no está activo.", 409, "PICKUP_INACTIVE");
+      }
+      const delegated = current.kind && current.kind !== "SELF";
+      const recipient = {
+        kind: current.kind || "SELF",
+        full_name: delegated ? current.full_name : current.customer_name,
+        rut: delegated ? current.rut : current.customer_rut,
+        phone: delegated ? current.phone : current.customer_phone,
+      };
+      if (preview) {
+        await client.query("ROLLBACK");
+        return {
+          consumed: false,
+          pickup_id: current.pickup_id,
+          order_number: current.order_number,
+          customer_name: current.customer_name,
+          recipient,
+        };
+      }
+      if (verification?.pickup_id !== current.pickup_id ||
+          verification.identity !== true || verification.delivery !== true) {
+        throw createServiceError("Verifica la identidad y la entrega de este pedido.", 409, "PICKUP_VERIFICATION_REQUIRED");
+      }
+      if (current.kind) {
+        await client.query("UPDATE order_pickup_authorizations SET verified_at = NOW() WHERE order_id = $1", [current.order_id]);
+      }
+
       const pickupUpdate =
         await client.query(
           `
@@ -2222,7 +2258,7 @@ export const consumeStorePickupQr =
           ipAddress,
           userAgent,
           notes:
-            "Retiro confirmado mediante QR de un solo uso",
+            `QR de un solo uso. Identidad y entrega verificadas: ${recipient.kind}`,
         }
       );
 
@@ -2230,6 +2266,7 @@ export const consumeStorePickupQr =
 
       return {
         consumed: true,
+        recipient,
         reusable: false,
 
         pickup:
@@ -2385,3 +2422,41 @@ export const revokeStorePickup =
       client.release();
     }
   };
+
+// One restricted queue for paid online orders and deferred showroom deliveries.
+export async function listPickupOrders(role) {
+  assertPickupOperator(role);
+  const { rows } = await pool.query(`
+    SELECT o.id AS order_id, o.order_number, o.customer_name, o.email,
+           o.total AS order_total, o.source, o.payment_status, o.fulfillment_status,
+           sp.id, sp.generated_at, sp.token_hash, sp.status, sp.used_at,
+           td.status AS document_status, td.folio,
+           a.kind, a.full_name, a.rut, a.phone, a.verified_at
+    FROM orders o
+    LEFT JOIN order_pickup_authorizations a ON a.order_id = o.id
+    LEFT JOIN store_pickups sp ON sp.order_id = o.id
+    LEFT JOIN LATERAL (
+      SELECT status, folio FROM tax_documents WHERE order_id = o.id
+      ORDER BY created_at DESC, id DESC LIMIT 1
+    ) td ON TRUE
+    WHERE o.payment_status = 'PAID' AND o.status <> 'CANCELLED'
+      AND (a.order_id IS NOT NULL OR EXISTS (
+        SELECT 1 FROM payments p JOIN bank_transfer_proofs b ON b.payment_id = p.id
+        WHERE p.order_id = o.id AND b.status = 'APPROVED' AND p.status = 'PAID'
+      ))
+    ORDER BY (o.fulfillment_status = 'DELIVERED'), o.created_at DESC
+  `);
+  return rows.map(({ id, status, used_at, generated_at, token_hash, document_status,
+    folio, kind, full_name, rut, phone, verified_at, ...order }) => ({
+    ...order,
+    pickup_data: {
+      order: { fulfillment_status: order.fulfillment_status },
+      pickup: id ? {
+        id, status, used_at,
+        qr: isAdminRole(role) ? serializePickupForClient({ id, status, generated_at, token_hash }).qr : null,
+      } : null,
+      tax_document: document_status ? { status: document_status, folio } : null,
+      authorization: kind ? { kind, full_name, rut, phone, verified_at } : null,
+    },
+  }));
+}

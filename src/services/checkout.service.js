@@ -1,3 +1,4 @@
+import { normalizePickupAuthorization, savePickupAuthorization } from "./pickupAuthorization.js";
 import crypto from "crypto";
 
 import pool from "../config/database.js";
@@ -2250,6 +2251,8 @@ export const createGuestCheckoutOrder =
 
   ) => {
 
+    const authorization = normalizePickupAuthorization(payload?.pickup_authorization);
+
     const {
 
       contact:
@@ -2689,6 +2692,8 @@ export const createGuestCheckoutOrder =
       const order =
 
         orderResult.rows[0];
+
+      await savePickupAuthorization(client, order.id, authorization);
 
       const createdItems =
 

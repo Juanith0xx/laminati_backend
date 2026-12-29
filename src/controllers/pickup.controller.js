@@ -1,4 +1,5 @@
 import {
+  listPickupOrders,
   activateStorePickup,
   reissueStorePickupCredential,
   getStorePickupByOrder,
@@ -228,6 +229,15 @@ export const getStorePickupController =
 /* =========================================
    ESCANEAR QR
 ========================================= */
+export async function listPickupOrdersController(req, res) {
+  try {
+    const data = await listPickupOrders(req.user.role);
+    return res.set("Cache-Control", "no-store").json({ success: true, data });
+  } catch (error) {
+    return sendServiceError(res, error, "No fue posible cargar los retiros.");
+  }
+}
+
 export const consumeStorePickupQrController =
   async (req, res) => {
     try {
@@ -248,8 +258,12 @@ export const consumeStorePickupQrController =
           });
       }
 
+      const preview = req.route.path === "/preview";
+      res.set("Cache-Control", "no-store");
       const result =
         await consumeStorePickupQr({
+          preview,
+          verification: req.body?.verification,
           token,
           scannedBy:
             req.user?.id ||
@@ -271,7 +285,7 @@ export const consumeStorePickupQrController =
         .json({
           success: true,
           message:
-            "Retiro confirmado correctamente",
+            preview ? "Retiro disponible" : "Retiro confirmado correctamente",
           data: result,
         });
     } catch (error) {

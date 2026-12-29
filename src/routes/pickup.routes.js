@@ -9,6 +9,7 @@ import {
 } from "../middlewares/role.middleware.js";
 
 import {
+  listPickupOrdersController,
   activateStorePickupController,
   reissueStorePickupCredentialController,
   getStorePickupController,
@@ -54,6 +55,9 @@ router.post(
    pickup.service.js valida el rol y registra
    intentos no autorizados en el log de escaneo.
 ========================================= */
+router.get("/admin/orders", authorizeRoles("ADMIN", "VENDEDOR"), listPickupOrdersController);
+router.post("/preview", authorizeRoles("ADMIN", "VENDEDOR"), consumeStorePickupQrController);
+
 router.post(
   "/scan",
   consumeStorePickupQrController

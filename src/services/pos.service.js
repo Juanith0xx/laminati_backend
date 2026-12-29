@@ -1,3 +1,5 @@
+import { normalizePickupAuthorization, savePickupAuthorization } from "./pickupAuthorization.js";
+import { ensureStorePickupForPaidOrder } from "./pickup.service.js";
 import crypto from "crypto";
 
 import pool from "../config/database.js";
@@ -3075,6 +3077,7 @@ export const createPosSale = async ({
   );
 
   const payload = body || {};
+  const authorization = normalizePickupAuthorization(payload.pickup_authorization);
   const items = normalizeItems(payload.items);
 
   /*
@@ -4052,7 +4055,11 @@ export const createPosSale = async ({
       ]
     );
 
+    if (authorization && (!customer.email || customer.email.endsWith(".local"))) {
+      throw createServiceError("Ingresa el correo del comprador para enviar el QR.", 400, "PICKUP_EMAIL_REQUIRED");
+    }
     const order = orderResult.rows[0];
+    await savePickupAuthorization(client, order.id, authorization);
     const insertedItems = [];
     const reservations = [];
 
@@ -4287,9 +4294,9 @@ export const createPosSale = async ({
         `
           UPDATE orders
           SET
-            status = 'COMPLETED',
+            status = $2,
             payment_status = 'PAID',
-            fulfillment_status = 'DELIVERED'
+            fulfillment_status = $3
           WHERE id = $1
           RETURNING
             id,
@@ -4313,9 +4320,13 @@ export const createPosSale = async ({
             created_at,
             updated_at
         `,
-        [order.id]
+        [order.id, authorization ? "CONFIRMED" : "COMPLETED", authorization ? "PENDING" : "DELIVERED"]
       );
 
+    if (authorization) {
+      const pending = await ensureStorePickupForPaidOrder(client, order.id);
+      if (!pending) throw createServiceError("No se pudo preparar el retiro.", 409, "PICKUP_NOT_CREATED");
+    }
     await client.query("COMMIT");
 
     return {
